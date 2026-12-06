@@ -1,0 +1,105 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+make_gpu_addon.py —— 构建 GPU 加速附加包
+
+## 这个包是什么
+
+主包（video2markdown-windows-x64.zip）**故意不包含 CUDA 运行库** ——
+cublas + cudnn 有 2GB，而只有 NVIDIA 显卡用户才需要，塞进主包会让所有人多下 1.3GB。
+
+所以单独出一个附加包：用户解压到**和 exe 同一个文件夹**，程序旁边多出
+一个 `nvidia\\` 目录，`pipeline._cuda_libs_present()` 就会把它加进 DLL 搜索路径
+（这条逻辑在 pipeline.py 里显式写了 DATA_DIR / "nvidia"）。
+
+## 打进去哪些文件
+
+nvidia/<模块>/bin/*.dll —— 只要 DLL。
+wheel 里还有 include/、lib/、*.dist-info 等，对运行时没用，打进去只是白占体积。
+
+## 用法
+
+    # 本机（venv 里已装 nvidia-* 时）
+    python packaging/make_gpu_addon.py
+
+    # CI
+    pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+    python packaging/make_gpu_addon.py
+
+产物：packaging/video2markdown-gpu-addon.zip
+"""
+
+from __future__ import annotations
+
+import shutil
+import site
+import sys
+import zipfile
+from pathlib import Path
+
+LAB = Path(__file__).resolve().parent.parent
+STAGE = LAB / "packaging" / "_gpu_stage"
+OUT = LAB / "packaging" / "video2markdown-gpu-addon.zip"
+
+# 这三个模块够用：cublas（矩阵乘）、cudnn（卷积）、cuda_nvrtc（运行时编译）
+MODULES = ("cublas", "cudnn", "cuda_nvrtc")
+
+
+def nvidia_root() -> Path | None:
+    """找到 site-packages 下的 nvidia 目录（兼容 venv / 系统 Python / CI）。"""
+    for entry in site.getsitepackages() + [site.getusersitepackages()]:
+        cand = Path(entry) / "nvidia"
+        if cand.is_dir():
+            return cand
+    # 退而求其次：从 sys.path 里找
+    for entry in sys.path:
+        cand = Path(entry) / "nvidia"
+        if cand.is_dir():
+            return cand
+    return None
+
+
+def main() -> int:
+    root = nvidia_root()
+    if root is None:
+        print("找不到 nvidia 包。先执行：")
+        print('  pip install nvidia-cublas-cu12 nvidia-cudnn-cu12')
+        return 1
+
+    print(f"源目录：{root}")
+    shutil.rmtree(STAGE, ignore_errors=True)
+
+    total = 0
+    for mod in MODULES:
+        bin_dir = root / mod / "bin"
+        if not bin_dir.is_dir():
+            print(f"  [跳过] {mod}：没有 bin 目录")
+            continue
+        dst = STAGE / "nvidia" / mod / "bin"
+        dst.mkdir(parents=True, exist_ok=True)
+        count = 0
+        for dll in sorted(bin_dir.glob("*.dll")):
+            shutil.copy2(dll, dst / dll.name)
+            count += 1
+            total += dll.stat().st_size
+        print(f"  {mod:<12} {count:>3} 个 dll")
+
+    if total == 0:
+        print("没有找到任何 DLL，放弃")
+        return 1
+    print(f"  合计 {total / 1024 / 1024:.0f} MB")
+
+    OUT.unlink(missing_ok=True)
+    print(f"压缩中 → {OUT.name}")
+    with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for path in STAGE.rglob("*"):
+            if path.is_file():
+                zf.write(path, path.relative_to(STAGE).as_posix())
+
+    shutil.rmtree(STAGE, ignore_errors=True)
+    print(f"完成：{OUT}  {OUT.stat().st_size / 1024 / 1024:.0f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
