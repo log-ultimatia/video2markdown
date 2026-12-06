@@ -507,6 +507,7 @@ class App:
         self._settings_win = None
         self.model_tip = None
         self.device_tip = None
+        self.proxy_state = None     # 「检测」结果的提示文字
         self.cookie_entry = None
         self.cookie_button = None
         self.browser_cookie_box = None
@@ -548,6 +549,11 @@ class App:
             side="left", padx=(8, 0), ipady=3)
         ttk.Button(net, text="检测", width=6,
                    command=self.test_proxy).pack(side="left", padx=(6, 0))
+        # 「检测」的反馈文字。之前 test_proxy 里直接 configure(self.proxy_state)，
+        # 但这个控件从来没被创建 —— 一点「检测」就 AttributeError。
+        self.proxy_state = tk.Label(net, text="", bg=C_CARD, fg=C_MUTED,
+                                    font=UI_FONT_SM)
+        self.proxy_state.pack(side="left", padx=(8, 0))
         tk.Checkbutton(net, text="不使用代理", variable=self.no_proxy_var,
                        bg=C_CARD, fg=C_MUTED, font=UI_FONT_SM,
                        activebackground=C_CARD, selectcolor=C_CARD).pack(
@@ -691,12 +697,23 @@ class App:
                    command=self._open_settings).pack(side="left", padx=(8, 0))
 
         # 工具：右侧无框小按钮，视觉上退到最后一层
-        for text, cmd in (("清空日志", self._clear_log),
-                          ("打开输出目录", lambda: self._open_path(OUTPUT_DIR)),
-                          ("环境自检", self.check_env),
-                          ("诊断", self.run_diagnostics)):
-            ttk.Button(bar, text=text, style="Ghost.TButton",
-                       command=cmd).pack(side="right", padx=(4, 0))
+        # 【不要改回循环】env_btn / diag_btn 必须存成属性：
+        # start() 和 _on_done() 要在运行期间禁用/恢复它们。
+        # 之前这里写成循环、没有保留引用，结果一点「开始生成」就抛
+        #   AttributeError: 'App' object has no attribute 'env_btn'
+        # 而之前的测试都只验证了"界面能不能建起来"和 CLI，没走过 start()，
+        # 所以这个 bug 一直没被发现，还随 v1.0.0 发了出去。
+        ttk.Button(bar, text="清空日志", style="Ghost.TButton",
+                   command=self._clear_log).pack(side="right", padx=(4, 0))
+        ttk.Button(bar, text="打开输出目录", style="Ghost.TButton",
+                   command=lambda: self._open_path(OUTPUT_DIR)).pack(
+            side="right", padx=(4, 0))
+        self.env_btn = ttk.Button(bar, text="环境自检", style="Ghost.TButton",
+                                  command=self.check_env)
+        self.env_btn.pack(side="right", padx=(4, 0))
+        self.diag_btn = ttk.Button(bar, text="诊断", style="Ghost.TButton",
+                                   command=self.run_diagnostics)
+        self.diag_btn.pack(side="right", padx=(4, 0))
 
         prog = ttk.Frame(parent)
         prog.pack(fill="x", pady=(8, 0))
@@ -892,6 +909,9 @@ class App:
             state="readonly" if self.browser_cookies_var.get() else "disabled")
 
     def test_proxy(self) -> None:
+        if self.proxy_state is None:
+            # 极少数情况：还没打开过「更多设置」就触发了检测
+            return
         """就地检测代理端口通不通（不启动流水线）。"""
         raw = self.proxy_var.get().strip() or DEFAULT_PROXY
         host, port = _split_hostport(raw)

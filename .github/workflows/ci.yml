@@ -59,3 +59,19 @@ jobs:
 
       - name: 检查 Markdown 里的相对链接
         run: python tools/check_links.py
+
+  # ---------------------------------------------------------------------------
+  # 3. GUI 属性静态检查
+  #    v1.0.0 因为 self.env_btn 从没赋值，一点「开始生成」就 AttributeError。
+  #    GUI 需要显示环境，CI 跑不了；但这类"读了没赋值"的属性纯静态就能抓。
+  # ---------------------------------------------------------------------------
+  appattrs:
+    name: GUI attribute check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 检查 self 属性是否都有赋值
+        run: python tools/check_app_attrs.py
