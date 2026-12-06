@@ -46,16 +46,54 @@ MODULES = ("cublas", "cudnn", "cuda_nvrtc")
 
 
 def nvidia_root() -> Path | None:
-    """找到 site-packages 下的 nvidia 目录（兼容 venv / 系统 Python / CI）。"""
-    for entry in site.getsitepackages() + [site.getusersitepackages()]:
-        cand = Path(entry) / "nvidia"
+    """
+    找到 nvidia 目录。兼容 venv / 系统 Python / GitHub Actions。
+
+    优先用 importlib 的 find_spec —— 它按【真实的导入解析规则】找，
+    比猜 site-packages 路径可靠（CI 上 pip 装到哪里、是不是 venv、
+    PYTHONPATH 有没有介入，都不用手动考虑）。
+    """
+    # 方案 1：让 Python 自己解析 nvidia 包的位置
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec("nvidia")
+        if spec is not None:
+            locs = list(spec.submodule_search_locations or [])
+            if spec.origin and spec.origin != "namespace":
+                locs.append(str(Path(spec.origin).parent))
+            for loc in locs:
+                cand = Path(loc)
+                if (cand / "cublas").is_dir() or any(cand.glob("*/bin")):
+                    return cand
+                if cand.is_dir() and cand.name == "nvidia":
+                    return cand
+    except Exception as exc:
+        print(f"  [诊断] find_spec 失败：{type(exc).__name__}: {exc}")
+
+    # 方案 2：常见的 site-packages 位置
+    candidates = []
+    try:
+        candidates += [Path(x) / "nvidia" for x in site.getsitepackages()]
+    except Exception as exc:
+        print(f"  [诊断] getsitepackages 失败：{exc}")
+    try:
+        candidates.append(Path(site.getusersitepackages()) / "nvidia")
+    except Exception:
+        pass
+    candidates += [Path(x) / "nvidia" for x in sys.path if x]
+
+    for cand in candidates:
         if cand.is_dir():
             return cand
-    # 退而求其次：从 sys.path 里找
-    for entry in sys.path:
-        cand = Path(entry) / "nvidia"
-        if cand.is_dir():
-            return cand
+
+    # 都找不到：把现场打出来，方便排查（CI 上只能靠日志）
+    print("  [诊断] 找不到 nvidia 目录。现场信息：")
+    print(f"    python      : {sys.executable}")
+    print(f"    sys.path 前5 : {sys.path[:5]}")
+    try:
+        print(f"    site-packages: {site.getsitepackages()}")
+    except Exception:
+        pass
     return None
 
 

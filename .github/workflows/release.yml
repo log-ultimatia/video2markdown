@@ -64,7 +64,10 @@ jobs:
       - name: 安装 CUDA 运行库
         run: pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 
+      # 这一步失败【不影响发版】：主包是必须的，GPU 包是加分项。
+      # 之前它一失败，整个 Release 就没了 —— 为了一个可选资产丢掉主包不值得。
       - name: 构建 GPU 附加包
+        continue-on-error: true
         run: python packaging/make_gpu_addon.py
 
       - name: 检查产物
@@ -83,13 +86,11 @@ jobs:
             packaging/video2markdown-gpu-addon.zip
           retention-days: 14
 
-      - name: 发布到 Release
+      - name: 发布主包（必须先成功）
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            packaging/video2markdown-windows-x64.zip
-            packaging/video2markdown-gpu-addon.zip
+          files: packaging/video2markdown-windows-x64.zip
           body: |
             Windows 绿色版，解压双击即用 —— **不需要安装 Python，不需要 pip。**
 
@@ -118,3 +119,10 @@ jobs:
             详见压缩包内的 `使用说明.txt`。
 
             > ⚠️ Windows 可能提示"未知发布者"，点 **更多信息 → 仍要运行**（未做代码签名）。
+
+      # GPU 包只有构建成功（文件存在）才追加，避免整体失败
+      - name: 追加 GPU 附加包
+        if: startsWith(github.ref, 'refs/tags/v') && hashFiles('packaging/video2markdown-gpu-addon.zip') != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packaging/video2markdown-gpu-addon.zip
