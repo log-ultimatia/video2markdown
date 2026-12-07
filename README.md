@@ -57,11 +57,7 @@
 **前提：电脑有 NVIDIA 显卡。**
 
 ### 第 1 步
-下载 **`video2markdown-gpu-addon.zip`**（约 1.3 GB）：
-首次可以点[这个直链](https://github.com/log-ultimatia/video2markdown/releases/download/v1.0.0/video2markdown-gpu-addon.zip)（在 v1.0.0 里）。
-
-> 这个附加包**和程序版本无关**（里面只有 NVIDIA 的 CUDA 运行库），
-> 所以从哪个 Release 下载都一样。如果最新版 Release 里带了它，用最新版的即可。
+在 Releases 页面额外下载 **`video2markdown-gpu-addon.zip`**（约 1.3 GB）。
 
 ### 第 2 步
 把它解压到**和 `video2markdown.exe` 同一个文件夹**里，
