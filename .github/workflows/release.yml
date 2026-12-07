@@ -124,22 +124,15 @@ jobs:
       # 【不要用 hashFiles() 判断】实测对 1.3GB 的文件返回空字符串 ——
       # 明明上一步构建成功、文件就在工作区，这一步却被 skip 掉（v1.0.1 首次构建）。
       # 改成用 Test-Path 写进 step output。
-      - name: 检查 GPU 包是否存在
-        id: gpu_zip
-        shell: pwsh
-        run: |
-          $f = "packaging/video2markdown-gpu-addon.zip"
-          if (Test-Path $f) {
-            $mb = [math]::Round((Get-Item $f).Length / 1MB, 0)
-            Write-Host "找到 $f（$mb MB）"
-            "exists=true" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "没有 GPU 包，跳过追加"
-            "exists=false" >> $env:GITHUB_OUTPUT
-          }
-
+      # 追加 GPU 包：无条件尝试，但允许失败。
+      # 试过两种条件判断都不生效（hashFiles 对 1.3GB 返回空、
+      # steps.<id>.outputs 在 pwsh 下传不出来），所以改成：
+      #   · if 只判断是不是 tag
+      #   · continue-on-error: true —— 文件不存在时这一步会报错，但不会让整个
+      #     job 失败；主包在上一步就已经发布好了，不受影响
       - name: 追加 GPU 附加包
-        if: startsWith(github.ref, 'refs/tags/v') && steps.gpu_zip.outputs.exists == 'true'
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           files: packaging/video2markdown-gpu-addon.zip
