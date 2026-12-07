@@ -36,6 +36,17 @@ import ast
 import pathlib
 import sys
 
+# Windows 的英文版控制台（以及 GitHub Actions 的 Windows runner）默认 cp1252，
+# print() 中文会直接 UnicodeEncodeError 崩溃 —— 实测 make_gpu_addon.py 在 CI
+# 就是在第一行 print("源目录：...") 挂掉的。
+# 保留控制台编码，只把编不出来的字符替换掉，保证脚本不会因为"打日志"而死。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except Exception:
+        pass
+
+
 # 允许的例外：这些属性由 tkinter / 外部注入，或者名字来自基类
 ALLOW = {
     "root",          # 外部传入
