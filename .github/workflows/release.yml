@@ -120,9 +120,26 @@ jobs:
 
             > ⚠️ Windows 可能提示"未知发布者"，点 **更多信息 → 仍要运行**（未做代码签名）。
 
-      # GPU 包只有构建成功（文件存在）才追加，避免整体失败
+      # GPU 包只有构建成功才追加，避免整体失败。
+      # 【不要用 hashFiles() 判断】实测对 1.3GB 的文件返回空字符串 ——
+      # 明明上一步构建成功、文件就在工作区，这一步却被 skip 掉（v1.0.1 首次构建）。
+      # 改成用 Test-Path 写进 step output。
+      - name: 检查 GPU 包是否存在
+        id: gpu_zip
+        shell: pwsh
+        run: |
+          $f = "packaging/video2markdown-gpu-addon.zip"
+          if (Test-Path $f) {
+            $mb = [math]::Round((Get-Item $f).Length / 1MB, 0)
+            Write-Host "找到 $f（$mb MB）"
+            "exists=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "没有 GPU 包，跳过追加"
+            "exists=false" >> $env:GITHUB_OUTPUT
+          }
+
       - name: 追加 GPU 附加包
-        if: startsWith(github.ref, 'refs/tags/v') && hashFiles('packaging/video2markdown-gpu-addon.zip') != ''
+        if: startsWith(github.ref, 'refs/tags/v') && steps.gpu_zip.outputs.exists == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: packaging/video2markdown-gpu-addon.zip
